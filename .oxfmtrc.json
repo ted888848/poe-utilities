@@ -7,10 +7,10 @@
   "trailingComma": "all",
   "ignorePatterns": [
     "dist/**",
-    "node_modules/**",
+    "node_modules/**"
   ],
   "sortImports": {
     "newlinesBetween": false
   },
-  "sortTailwindcss": true
+  "sortTailwindcss": true,
 }

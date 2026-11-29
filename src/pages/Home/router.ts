@@ -1,9 +1,9 @@
 import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "@/router";
-import { Index } from "./page";
+import { Home } from "./page";
 
-export const indexRoute = createRoute({
+export const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: Index,
+  component: Home,
 });

@@ -1,28 +1,18 @@
-import {
-  Outlet,
-  createRouter,
-  createRootRoute,
-} from '@tanstack/react-router'
-import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
-import { indexRoute } from './pages/Index';
+import { createRouter, createRootRoute } from "@tanstack/react-router";
+import { App } from "./App";
+import { currencyMarketRoute } from "./pages/CurrencyMarket/route";
+import { homeRoute } from "./pages/Home";
 
 export const rootRoute = createRootRoute({
-  component: () => (
-    <>
-      <Outlet />
-      <TanStackRouterDevtools />
-    </>
-  ),
-})
+  component: App,
+});
 
+const routeTree = rootRoute.addChildren([homeRoute, currencyMarketRoute]);
 
-const routeTree = rootRoute.addChildren([indexRoute])
+export const router = createRouter({ routeTree });
 
-export const router = createRouter({ routeTree })
-
-declare module '@tanstack/react-router' {
+declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router
+    router: typeof router;
   }
 }
-
