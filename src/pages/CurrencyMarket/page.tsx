@@ -2,8 +2,8 @@ import { FormControl, InputLabel, MenuItem, Select, TextField, ToggleButton, Tog
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, type MouseEvent } from "react";
 import type { POEVersion } from "@/types";
-import { useQueryCurrencyMarket } from "./hooks/use-query-currency-market";
 import { CurrencyMarketTable } from "./components/CurrencyMarketTable";
+import { useQueryCurrencyMarket } from "./hooks/use-query-currency-market";
 
 type QuoteCurrency = "C" | "E";
 
@@ -17,7 +17,7 @@ export function CurrencyMarket() {
   const { data, isLoading, isError } = useQueryCurrencyMarket({ isPOE2: poeVersion === "poe2" });
   const leagues = useMemo(() => Object.keys(data ?? {}).filter((league) => league !== LAST_UPDATE_KEY), [data]);
   const defaultLeague = leagues.find((league) => !excludedDefaultLeagueTerms.some((term) => league.includes(term))) ?? leagues[0] ?? "";
-  const activeLeague = search.league && leagues.includes(search.league) ? search.league : defaultLeague;
+  const activeLeague = search.league || defaultLeague;
   const minimumVolume = search.minVolume ?? 10;
   const primaryCurrency: QuoteCurrency = poeVersion === "poe2" ? "E" : "C";
 
