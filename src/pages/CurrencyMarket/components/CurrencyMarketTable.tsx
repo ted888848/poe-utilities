@@ -1,10 +1,11 @@
-import { ButtonBase } from "@mui/material";
+import { ButtonBase, Tooltip } from "@mui/material";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { createColumnHelper, createSortedRowModel, rowSortingFeature, sortFn_alphanumeric, tableFeatures, useTable } from "@tanstack/react-table";
 import type { SortingState } from "@tanstack/react-table";
 import { useMemo } from "react";
 import type { POEVersion } from "@/types";
 import type { TCurrencyChange, TQuoteRate } from "@/types/market";
+import { isDivineOrb } from "../utils";
 import type { CurrencyMarketSortId } from "./table-search";
 
 type QuoteCurrency = "C" | "E";
@@ -40,11 +41,6 @@ const marketColumnHelper = createColumnHelper<typeof tableFeaturesConfig, Market
 
 function validPrice(value: number | null | undefined): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
-function isDivineOrb(item: string): boolean {
-  const normalized = item.trim().toLowerCase();
-  return normalized === "divine orb" || normalized === "divine" || item === "神聖石" || item === "神圣石";
 }
 
 function sumRecentVolume(rates: Array<TQuoteRate | undefined>, now: number): number {
@@ -92,7 +88,18 @@ function makeColumns(primaryCurrency: QuoteCurrency) {
     marketColumnHelper.accessor("tradeDirection", {
       header: "價差方向（理論）",
       sortFn: "alphanumeric",
-      cell: (info) => info.getValue(),
+      cell: (info) => {
+        const direction = info.getValue();
+        if (direction === "—" || direction === "無明顯價差") {
+          return <span className="text-gray-400">{direction}</span>;
+        }
+
+        const directionClassName = direction.startsWith(`${primaryCurrency} 買`)
+          ? "rounded bg-emerald-500/10 px-2 py-1 text-emerald-300"
+          : "rounded bg-violet-500/10 px-2 py-1 text-violet-300";
+
+        return <span className={directionClassName}>{direction}</span>;
+      },
     }),
     marketColumnHelper.accessor("priceSpread", {
       header: `價差絕對值（${primaryCurrency}）`,
@@ -102,7 +109,16 @@ function makeColumns(primaryCurrency: QuoteCurrency) {
         const percent = info.row.original.spreadPercent;
         if (spread === undefined || percent === undefined) return "—";
 
-        return `${formatAmount(spread, 1)} ${primaryCurrency} (${formatAmount(percent, 1)}%)`;
+        const spreadClassName =
+          spread >= 50
+            ? "rounded bg-red-500/20 px-1.5 py-0.5 font-bold text-red-200"
+            : spread >= 10
+              ? "font-semibold text-orange-300"
+              : spread >= 1
+                ? "text-yellow-300"
+                : "text-gray-400";
+
+        return <span className={spreadClassName}>{`${formatAmount(spread, 3)} ${primaryCurrency} (${formatAmount(percent, 1)}%)`}</span>;
       },
     }),
     marketColumnHelper.accessor("primaryVolume24h", {
@@ -234,7 +250,20 @@ export function CurrencyMarketTable({ data, poeVersion, league, minimumVolume }:
                         aria-sort={sorted === false ? "none" : sorted === "asc" ? "ascending" : "descending"}
                         className="gap-2 text-inherit"
                       >
-                        <table.FlexRender header={header} />
+                        {header.column.id === "estimatedIncome24h" ? (
+                          <span className="inline-flex items-center gap-1">
+                            <table.FlexRender header={header} />
+                            <Tooltip title="取兩個成交量最小乘上價差">
+                              <span
+                                aria-label="預計收入計算方式"
+                                className="i-material-symbols-info-outline inline-block cursor-help text-base text-gray-400"
+                                role="img"
+                              />
+                            </Tooltip>
+                          </span>
+                        ) : (
+                          <table.FlexRender header={header} />
+                        )}
                         <span aria-hidden="true">{sorted === "asc" ? "↑" : sorted === "desc" ? "↓" : "↕"}</span>
                       </ButtonBase>
                     )}

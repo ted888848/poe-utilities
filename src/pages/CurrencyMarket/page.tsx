@@ -4,6 +4,7 @@ import { useEffect, useMemo, type MouseEvent } from "react";
 import type { POEVersion } from "@/types";
 import { CurrencyMarketTable } from "./components/CurrencyMarketTable";
 import { useQueryCurrencyMarket } from "./hooks/use-query-currency-market";
+import { isDivineOrb } from "./utils";
 
 type QuoteCurrency = "C" | "E";
 
@@ -20,6 +21,16 @@ export function CurrencyMarket() {
   const activeLeague = search.league || defaultLeague;
   const minimumVolume = search.minVolume ?? 10;
   const primaryCurrency: QuoteCurrency = poeVersion === "poe2" ? "E" : "C";
+  const primaryRateKey = poeVersion === "poe2" ? "exalted" : "chaos";
+  const divineToPrimaryRate = useMemo(() => {
+    const divineOrb = Object.entries(data?.[activeLeague] ?? {}).find(([item]) => isDivineOrb(item))?.[1];
+    const amount = divineOrb?.[primaryRateKey]?.amount;
+    return typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : undefined;
+  }, [activeLeague, data, primaryRateKey]);
+  const divineRateLabel =
+    divineToPrimaryRate === undefined
+      ? "—"
+      : `${new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 3 }).format(divineToPrimaryRate)} ${primaryCurrency}`;
 
   useEffect(() => {
     const nextLeague = activeLeague || undefined;
@@ -76,7 +87,9 @@ export function CurrencyMarket() {
             </Select>
           </FormControl>
         </div>
-        <p className="text-sm text-gray-400">C：混沌石　D：神聖石　E：崇高石</p>
+        <p className="text-sm text-gray-400">
+          C：混沌石　D：神聖石　E：崇高石　目前比值：1 D ≈ {divineRateLabel}
+        </p>
       </div>
 
       <TextField
