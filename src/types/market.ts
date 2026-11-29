@@ -1,4 +1,4 @@
-interface TQuoteRate {
+export interface TQuoteRate {
   amount: number | null;
   timestamp: number | null;
   volume_traded: number | null;

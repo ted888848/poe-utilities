@@ -1,0 +1,261 @@
+import { ButtonBase } from "@mui/material";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { createColumnHelper, createSortedRowModel, rowSortingFeature, sortFn_alphanumeric, tableFeatures, useTable } from "@tanstack/react-table";
+import type { SortingState } from "@tanstack/react-table";
+import { useMemo } from "react";
+import type { POEVersion } from "@/types";
+import type { TCurrencyChange, TQuoteRate } from "@/types/market";
+import type { CurrencyMarketSortId } from "./table-search";
+
+type QuoteCurrency = "C" | "E";
+
+interface MarketTableRow {
+  item: string;
+  primaryPrice: number | undefined;
+  divinePrice: number | undefined;
+  divineEquivalent: number | undefined;
+  priceSpread: number | undefined;
+  spreadPercent: number | undefined;
+  tradeDirection: string;
+  primaryVolume24h: number;
+  divineVolume24h: number;
+  estimatedIncome24h: number | undefined;
+  estimatedIncomeDivine24h: number | undefined;
+}
+
+interface CurrencyMarketTableProps {
+  data: TCurrencyChange | undefined;
+  poeVersion: POEVersion;
+  league: string;
+  minimumVolume: number;
+}
+
+const emptyRows: MarketTableRow[] = [];
+const tableFeaturesConfig = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { alphanumeric: sortFn_alphanumeric },
+});
+const marketColumnHelper = createColumnHelper<typeof tableFeaturesConfig, MarketTableRow>();
+
+function validPrice(value: number | null | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function isDivineOrb(item: string): boolean {
+  const normalized = item.trim().toLowerCase();
+  return normalized === "divine orb" || normalized === "divine" || item === "神聖石" || item === "神圣石";
+}
+
+function sumRecentVolume(rates: Array<TQuoteRate | undefined>, now: number): number {
+  const cutoff = now - 24 * 60 * 60 * 1000;
+
+  return rates.reduce((total, rate) => {
+    if (!rate) return total;
+
+    return (
+      total +
+      rate.history.reduce((historyTotal, entry) => {
+        const timestamp = entry.timestamp < 1_000_000_000_000 ? entry.timestamp * 1000 : entry.timestamp;
+        return timestamp >= cutoff && timestamp <= now ? historyTotal + entry.volume_traded : historyTotal;
+      }, 0)
+    );
+  }, 0);
+}
+
+function formatAmount(value: number | undefined, maximumFractionDigits = 3): string {
+  if (value === undefined || !Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat("zh-TW", { maximumFractionDigits }).format(value);
+}
+
+function makeColumns(primaryCurrency: QuoteCurrency) {
+  return marketColumnHelper.columns([
+    marketColumnHelper.accessor("item", {
+      header: "物品",
+      sortFn: "alphanumeric",
+    }),
+    marketColumnHelper.accessor("primaryPrice", {
+      header: `${primaryCurrency} 報價`,
+      sortUndefined: "last",
+      cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} ${primaryCurrency}`),
+    }),
+    marketColumnHelper.accessor("divinePrice", {
+      header: "D 報價",
+      sortUndefined: "last",
+      cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} D`),
+    }),
+    marketColumnHelper.accessor("divineEquivalent", {
+      header: `D 換算為 ${primaryCurrency}`,
+      sortUndefined: "last",
+      cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} ${primaryCurrency}`),
+    }),
+    marketColumnHelper.accessor("tradeDirection", {
+      header: "價差方向（理論）",
+      sortFn: "alphanumeric",
+      cell: (info) => info.getValue(),
+    }),
+    marketColumnHelper.accessor("priceSpread", {
+      header: `價差絕對值（${primaryCurrency}）`,
+      sortUndefined: "last",
+      cell: (info) => {
+        const spread = info.getValue();
+        const percent = info.row.original.spreadPercent;
+        if (spread === undefined || percent === undefined) return "—";
+
+        return `${formatAmount(spread, 1)} ${primaryCurrency} (${formatAmount(percent, 1)}%)`;
+      },
+    }),
+    marketColumnHelper.accessor("primaryVolume24h", {
+      header: `${primaryCurrency} 成交量 (24h)`,
+      cell: (info) => formatAmount(info.getValue()),
+    }),
+    marketColumnHelper.accessor("divineVolume24h", {
+      header: "D 成交量 (24h)",
+      cell: (info) => formatAmount(info.getValue()),
+    }),
+    marketColumnHelper.accessor("estimatedIncome24h", {
+      header: "預計收入 (24h)",
+      sortUndefined: "last",
+      cell: (info) => {
+        const primaryIncome = info.getValue();
+        const divineIncome = info.row.original.estimatedIncomeDivine24h;
+        if (primaryIncome === undefined || divineIncome === undefined) return "—";
+
+        return divineIncome > 1
+          ? `${formatAmount(divineIncome, 1)} D (${formatAmount(primaryIncome, 1)} ${primaryCurrency})`
+          : `${formatAmount(primaryIncome, 1)} ${primaryCurrency}`;
+      },
+    }),
+  ]);
+}
+
+function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion, league: string): MarketTableRow[] {
+  if (!data || !league) return emptyRows;
+
+  const primaryCurrency: QuoteCurrency = poeVersion === "poe2" ? "E" : "C";
+  const primaryRateKey = poeVersion === "poe2" ? "exalted" : "chaos";
+  const now = Date.now();
+
+  return Object.entries(data)
+    .filter(([leagueName]) => leagueName === league)
+    .flatMap(([, items]) => {
+      const divineOrb = Object.entries(items).find(([item]) => isDivineOrb(item))?.[1];
+      const divineToPrimaryRate = validPrice(divineOrb?.[primaryRateKey]?.amount);
+
+      return Object.entries(items).map(([item, rates]) => {
+        const primaryPrice = validPrice(rates[primaryRateKey]?.amount);
+        const divinePrice = validPrice(rates.divine?.amount);
+        const divineEquivalent = divinePrice !== undefined && divineToPrimaryRate !== undefined ? divinePrice * divineToPrimaryRate : undefined;
+        const signedPriceSpread = primaryPrice !== undefined && divineEquivalent !== undefined ? divineEquivalent - primaryPrice : undefined;
+        const priceSpread = signedPriceSpread === undefined ? undefined : Math.abs(signedPriceSpread);
+        const spreadPercent =
+          signedPriceSpread !== undefined && primaryPrice !== undefined ? (Math.abs(signedPriceSpread) / primaryPrice) * 100 : undefined;
+        const tradeDirection =
+          spreadPercent === undefined
+            ? "—"
+            : Math.abs(spreadPercent) < 0.01
+              ? "無明顯價差"
+              : signedPriceSpread !== undefined && signedPriceSpread > 0
+                ? `${primaryCurrency} 買、D 賣`
+                : `D 買、${primaryCurrency} 賣`;
+        const primaryVolume24h = sumRecentVolume([rates[primaryRateKey]], now);
+        const divineVolume24h = sumRecentVolume([rates.divine], now);
+        const estimatedIncome24h = priceSpread === undefined ? undefined : Math.min(primaryVolume24h, divineVolume24h) * priceSpread;
+        const estimatedIncomeDivine24h =
+          estimatedIncome24h !== undefined && divineToPrimaryRate !== undefined ? estimatedIncome24h / divineToPrimaryRate : undefined;
+
+        return {
+          item,
+          primaryPrice,
+          divinePrice,
+          divineEquivalent,
+          priceSpread,
+          spreadPercent,
+          tradeDirection,
+          primaryVolume24h,
+          divineVolume24h,
+          estimatedIncome24h,
+          estimatedIncomeDivine24h,
+        };
+      });
+    });
+}
+
+export function CurrencyMarketTable({ data, poeVersion, league, minimumVolume }: CurrencyMarketTableProps) {
+  const search = useSearch({ from: "/currency-market" });
+  const navigate = useNavigate({ from: "/currency-market" });
+  const primaryCurrency: QuoteCurrency = poeVersion === "poe2" ? "E" : "C";
+  const marketRows = useMemo(() => getTableData(data, poeVersion, league), [data, league, poeVersion]);
+  const tableData = useMemo(
+    () => marketRows.filter((row) => row.primaryVolume24h >= minimumVolume && row.divineVolume24h >= minimumVolume),
+    [marketRows, minimumVolume],
+  );
+  const columns = useMemo(() => makeColumns(primaryCurrency), [primaryCurrency]);
+  const sorting: SortingState = search.sort ? [{ id: search.sort, desc: search.desc }] : [{ id: "estimatedIncome24h", desc: true }];
+  const table = useTable({
+    features: tableFeaturesConfig,
+    columns,
+    data: tableData,
+    state: { sorting },
+    enableMultiSort: false,
+    onSortingChange: (updater) => {
+      const nextSorting = typeof updater === "function" ? updater(sorting) : updater;
+      const nextSort = nextSorting[0];
+
+      void navigate({
+        search: (previous) => ({
+          ...previous,
+          sort: nextSort?.id as CurrencyMarketSortId | undefined,
+          desc: nextSort?.desc,
+        }),
+      });
+    },
+  });
+
+  if (tableData.length === 0) {
+    return <p className="py-8 text-center text-gray-400">目前篩選條件沒有可顯示的資料。</p>;
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-lg border border-gray-700">
+      <table className="w-full min-w-220 border-collapse text-left text-sm">
+        <thead className="bg-gray-900 text-gray-300">
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => {
+                const sorted = header.column.getIsSorted();
+
+                return (
+                  <th key={header.id} className="px-4 py-3 font-semibold whitespace-nowrap" scope="col">
+                    {header.isPlaceholder ? null : (
+                      <ButtonBase
+                        onClick={header.column.getToggleSortingHandler()}
+                        aria-label={`依${String(header.column.columnDef.header)}排序`}
+                        aria-sort={sorted === false ? "none" : sorted === "asc" ? "ascending" : "descending"}
+                        className="gap-2 text-inherit"
+                      >
+                        <table.FlexRender header={header} />
+                        <span aria-hidden="true">{sorted === "asc" ? "↑" : sorted === "desc" ? "↓" : "↕"}</span>
+                      </ButtonBase>
+                    )}
+                  </th>
+                );
+              })}
+            </tr>
+          ))}
+        </thead>
+        <tbody className="divide-y divide-gray-700">
+          {table.getRowModel().rows.map((row) => (
+            <tr key={row.id} className="hover:bg-gray-700/50">
+              {row.getAllCells().map((cell) => (
+                <td key={cell.id} className="px-4 py-3 whitespace-nowrap">
+                  <table.FlexRender cell={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
