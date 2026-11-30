@@ -29,6 +29,7 @@ interface CurrencyMarketTableProps {
   poeVersion: POEVersion;
   league: string;
   minimumVolume: number;
+  hours: number;
 }
 
 const emptyRows: MarketTableRow[] = [];
@@ -43,8 +44,8 @@ function validPrice(value: number | null | undefined): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-function sumRecentVolume(rates: Array<TQuoteRate | undefined>, now: number): number {
-  const cutoff = now - 24 * 60 * 60 * 1000;
+function sumRecentVolume(rates: Array<TQuoteRate | undefined>, now: number, hours: number): number {
+  const cutoff = now - hours * 60 * 60 * 1000;
 
   return rates.reduce((total, rate) => {
     if (!rate) return total;
@@ -64,7 +65,7 @@ function formatAmount(value: number | undefined, maximumFractionDigits = 3): str
   return new Intl.NumberFormat("zh-TW", { maximumFractionDigits }).format(value);
 }
 
-function makeColumns(primaryCurrency: QuoteCurrency) {
+function makeColumns(primaryCurrency: QuoteCurrency, hours: number) {
   return marketColumnHelper.columns([
     marketColumnHelper.accessor("item", {
       header: "物品",
@@ -122,15 +123,15 @@ function makeColumns(primaryCurrency: QuoteCurrency) {
       },
     }),
     marketColumnHelper.accessor("primaryVolume24h", {
-      header: `${primaryCurrency} 成交量 (24h)`,
+      header: `${primaryCurrency} 成交量 (${hours}h)`,
       cell: (info) => formatAmount(info.getValue()),
     }),
     marketColumnHelper.accessor("divineVolume24h", {
-      header: "D 成交量 (24h)",
+      header: `D 成交量 (${hours}h)`,
       cell: (info) => formatAmount(info.getValue()),
     }),
     marketColumnHelper.accessor("estimatedIncome24h", {
-      header: "預計收入 (24h)",
+      header: `預計收入 (${hours}h)`,
       sortUndefined: "last",
       cell: (info) => {
         const primaryIncome = info.getValue();
@@ -145,7 +146,7 @@ function makeColumns(primaryCurrency: QuoteCurrency) {
   ]);
 }
 
-function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion, league: string): MarketTableRow[] {
+function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion, league: string, hours: number): MarketTableRow[] {
   if (!data || !league) return emptyRows;
 
   const primaryCurrency: QuoteCurrency = poeVersion === "poe2" ? "E" : "C";
@@ -174,8 +175,8 @@ function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion,
               : signedPriceSpread !== undefined && signedPriceSpread > 0
                 ? `${primaryCurrency} 買、D 賣`
                 : `D 買、${primaryCurrency} 賣`;
-        const primaryVolume24h = sumRecentVolume([rates[primaryRateKey]], now);
-        const divineVolume24h = sumRecentVolume([rates.divine], now);
+        const primaryVolume24h = sumRecentVolume([rates[primaryRateKey]], now, hours);
+        const divineVolume24h = sumRecentVolume([rates.divine], now, hours);
         const estimatedIncome24h = priceSpread === undefined ? undefined : Math.min(primaryVolume24h, divineVolume24h) * priceSpread;
         const estimatedIncomeDivine24h =
           estimatedIncome24h !== undefined && divineToPrimaryRate !== undefined ? estimatedIncome24h / divineToPrimaryRate : undefined;
@@ -197,16 +198,16 @@ function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion,
     });
 }
 
-export function CurrencyMarketTable({ data, poeVersion, league, minimumVolume }: CurrencyMarketTableProps) {
+export function CurrencyMarketTable({ data, poeVersion, league, minimumVolume, hours }: CurrencyMarketTableProps) {
   const search = useSearch({ from: "/currency-market" });
   const navigate = useNavigate({ from: "/currency-market" });
   const primaryCurrency: QuoteCurrency = poeVersion === "poe2" ? "E" : "C";
-  const marketRows = useMemo(() => getTableData(data, poeVersion, league), [data, league, poeVersion]);
+  const marketRows = useMemo(() => getTableData(data, poeVersion, league, hours), [data, hours, league, poeVersion]);
   const tableData = useMemo(
     () => marketRows.filter((row) => row.primaryVolume24h >= minimumVolume && row.divineVolume24h >= minimumVolume),
     [marketRows, minimumVolume],
   );
-  const columns = useMemo(() => makeColumns(primaryCurrency), [primaryCurrency]);
+  const columns = useMemo(() => makeColumns(primaryCurrency, hours), [hours, primaryCurrency]);
   const sorting: SortingState = search.sort ? [{ id: search.sort, desc: search.desc }] : [{ id: "estimatedIncome24h", desc: true }];
   const table = useTable({
     features: tableFeaturesConfig,
@@ -275,7 +276,7 @@ export function CurrencyMarketTable({ data, poeVersion, league, minimumVolume }:
         </thead>
         <tbody className="divide-y divide-gray-700">
           {table.getRowModel().rows.map((row) => (
-            <tr key={row.id} className="hover:bg-gray-700/50">
+            <tr key={row.id} className="content-visibility-auto intrinsic-size-[auto_48px] h-12 hover:bg-gray-700/50">
               {row.getAllCells().map((cell) => (
                 <td key={cell.id} className="px-4 py-3 whitespace-nowrap">
                   <table.FlexRender cell={cell} />
