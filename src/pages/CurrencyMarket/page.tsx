@@ -77,7 +77,7 @@ export function CurrencyMarket() {
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="center justify-start gap-4">
-          <h1 className="text-3xl">通貨市場</h1>
+          <h1 className="text-3xl">通貨市場當沖</h1>
           <ToggleButtonGroup color="primary" size="small" exclusive value={poeVersion} onChange={handlePoeVersionChange}>
             <ToggleButton value="poe1">POE1</ToggleButton>
             <ToggleButton value="poe2">POE2</ToggleButton>

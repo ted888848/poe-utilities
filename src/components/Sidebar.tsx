@@ -15,7 +15,7 @@ const items: SidebarItem[] = [
     icon: "i-material-symbols-home-outline",
   },
   {
-    label: "通貨市場",
+    label: "通貨市場當沖",
     to: "/currency-market",
     icon: "i-material-symbols-currency-bitcoin-outline",
   },

@@ -1,2 +1,2 @@
 export const DEFAULT_MINIMUM_VOLUME = 10;
-export const DEFAULT_STATISTICS_HOURS = 8;
+export const DEFAULT_STATISTICS_HOURS = 4;

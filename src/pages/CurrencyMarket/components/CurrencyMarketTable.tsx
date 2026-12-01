@@ -44,20 +44,39 @@ function validPrice(value: number | null | undefined): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-function sumRecentVolume(rates: Array<TQuoteRate | undefined>, now: number, hours: number): number {
+function toTimestampMilliseconds(timestamp: number): number {
+  return timestamp < 1_000_000_000_000 ? timestamp * 1000 : timestamp;
+}
+
+interface RecentRateStats {
+  averagePrice: number | undefined;
+  volume: number;
+}
+
+function getRecentRateStats(rate: TQuoteRate | undefined, now: number, hours: number): RecentRateStats {
+  if (!rate) return { averagePrice: undefined, volume: 0 };
+
   const cutoff = now - hours * 60 * 60 * 1000;
+  const stats = rate.history.reduce(
+    (result, entry) => {
+      const timestamp = toTimestampMilliseconds(entry.timestamp);
+      if (timestamp >= cutoff && timestamp <= now) {
+        result.volume += entry.volume_traded;
+        const price = validPrice(entry.amount);
+        if (price !== undefined) {
+          result.priceTotal += price;
+          result.priceCount += 1;
+        }
+      }
+      return result;
+    },
+    { priceTotal: 0, priceCount: 0, volume: 0 },
+  );
 
-  return rates.reduce((total, rate) => {
-    if (!rate) return total;
-
-    return (
-      total +
-      rate.history.reduce((historyTotal, entry) => {
-        const timestamp = entry.timestamp < 1_000_000_000_000 ? entry.timestamp * 1000 : entry.timestamp;
-        return timestamp >= cutoff && timestamp <= now ? historyTotal + entry.volume_traded : historyTotal;
-      }, 0)
-    );
-  }, 0);
+  return {
+    averagePrice: stats.priceCount > 0 ? stats.priceTotal / stats.priceCount : undefined,
+    volume: stats.volume,
+  };
 }
 
 function formatAmount(value: number | undefined, maximumFractionDigits = 3): string {
@@ -72,12 +91,12 @@ function makeColumns(primaryCurrency: QuoteCurrency, hours: number) {
       sortFn: "alphanumeric",
     }),
     marketColumnHelper.accessor("primaryPrice", {
-      header: `${primaryCurrency} 報價`,
+      header: `${primaryCurrency} 報價 (${hours}h 平均)`,
       sortUndefined: "last",
       cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} ${primaryCurrency}`),
     }),
     marketColumnHelper.accessor("divinePrice", {
-      header: "D 報價",
+      header: `D 報價 (${hours}h 平均)`,
       sortUndefined: "last",
       cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} D`),
     }),
@@ -156,12 +175,18 @@ function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion,
   return Object.entries(data)
     .filter(([leagueName]) => leagueName === league)
     .flatMap(([, items]) => {
-      const divineOrb = Object.entries(items).find(([item]) => isDivineOrb(item))?.[1];
+      const itemEntries = Object.entries(items).map(([item, rates]) => ({
+        item,
+        rates,
+        primaryStats: getRecentRateStats(rates[primaryRateKey], now, hours),
+        divineStats: getRecentRateStats(rates.divine, now, hours),
+      }));
+      const divineOrb = itemEntries.find(({ item }) => isDivineOrb(item))?.rates;
       const divineToPrimaryRate = validPrice(divineOrb?.[primaryRateKey]?.amount);
 
-      return Object.entries(items).map(([item, rates]) => {
-        const primaryPrice = validPrice(rates[primaryRateKey]?.amount);
-        const divinePrice = validPrice(rates.divine?.amount);
+      return itemEntries.map(({ item, primaryStats, divineStats }) => {
+        const primaryPrice = primaryStats.averagePrice;
+        const divinePrice = divineStats.averagePrice;
         const divineEquivalent = divinePrice !== undefined && divineToPrimaryRate !== undefined ? divinePrice * divineToPrimaryRate : undefined;
         const signedPriceSpread = primaryPrice !== undefined && divineEquivalent !== undefined ? divineEquivalent - primaryPrice : undefined;
         const priceSpread = signedPriceSpread === undefined ? undefined : Math.abs(signedPriceSpread);
@@ -175,8 +200,8 @@ function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion,
               : signedPriceSpread !== undefined && signedPriceSpread > 0
                 ? `${primaryCurrency} 買、D 賣`
                 : `D 買、${primaryCurrency} 賣`;
-        const primaryVolume24h = sumRecentVolume([rates[primaryRateKey]], now, hours);
-        const divineVolume24h = sumRecentVolume([rates.divine], now, hours);
+        const primaryVolume24h = primaryStats.volume;
+        const divineVolume24h = divineStats.volume;
         const estimatedIncome24h = priceSpread === undefined ? undefined : Math.min(primaryVolume24h, divineVolume24h) * priceSpread;
         const estimatedIncomeDivine24h =
           estimatedIncome24h !== undefined && divineToPrimaryRate !== undefined ? estimatedIncome24h / divineToPrimaryRate : undefined;
