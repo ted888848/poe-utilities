@@ -13,7 +13,9 @@ type QuoteCurrency = "C" | "E";
 interface MarketTableRow {
   item: string;
   primaryPrice: number | undefined;
+  primaryAmplitude: number | undefined;
   divinePrice: number | undefined;
+  divineAmplitude: number | undefined;
   divineEquivalent: number | undefined;
   priceSpread: number | undefined;
   spreadPercent: number | undefined;
@@ -50,14 +52,25 @@ function toTimestampMilliseconds(timestamp: number): number {
 
 interface RecentRateStats {
   averagePrice: number | undefined;
+  amplitude: number | undefined;
+  volume: number;
+}
+
+interface RecentRateAccumulator {
+  priceTotal: number;
+  priceCount: number;
+  oldestTimestamp: number;
+  latestTimestamp: number;
+  oldestPrice: number | undefined;
+  latestPrice: number | undefined;
   volume: number;
 }
 
 function getRecentRateStats(rate: TQuoteRate | undefined, now: number, hours: number): RecentRateStats {
-  if (!rate) return { averagePrice: undefined, volume: 0 };
+  if (!rate) return { averagePrice: undefined, amplitude: undefined, volume: 0 };
 
   const cutoff = now - hours * 60 * 60 * 1000;
-  const stats = rate.history.reduce(
+  const stats = rate.history.reduce<RecentRateAccumulator>(
     (result, entry) => {
       const timestamp = toTimestampMilliseconds(entry.timestamp);
       if (timestamp >= cutoff && timestamp <= now) {
@@ -66,15 +79,32 @@ function getRecentRateStats(rate: TQuoteRate | undefined, now: number, hours: nu
         if (price !== undefined) {
           result.priceTotal += price;
           result.priceCount += 1;
+          if (timestamp <= result.oldestTimestamp) {
+            result.oldestTimestamp = timestamp;
+            result.oldestPrice = price;
+          }
+          if (timestamp >= result.latestTimestamp) {
+            result.latestTimestamp = timestamp;
+            result.latestPrice = price;
+          }
         }
       }
       return result;
     },
-    { priceTotal: 0, priceCount: 0, volume: 0 },
+    {
+      priceTotal: 0,
+      priceCount: 0,
+      oldestTimestamp: Number.POSITIVE_INFINITY,
+      latestTimestamp: Number.NEGATIVE_INFINITY,
+      oldestPrice: undefined,
+      latestPrice: undefined,
+      volume: 0,
+    },
   );
 
   return {
     averagePrice: stats.priceCount > 0 ? stats.priceTotal / stats.priceCount : undefined,
+    amplitude: stats.oldestPrice !== undefined && stats.latestPrice !== undefined ? stats.latestPrice - stats.oldestPrice : undefined,
     volume: stats.volume,
   };
 }
@@ -84,21 +114,51 @@ function formatAmount(value: number | undefined, maximumFractionDigits = 3): str
   return new Intl.NumberFormat("zh-TW", { maximumFractionDigits }).format(value);
 }
 
+function formatSignedAmount(value: number | undefined): string {
+  if (value === undefined) return "—";
+  if (value === 0) return `0`;
+  if (value > 0) return `+${formatAmount(value)}`;
+  return formatAmount(value);
+}
+
 function makeColumns(primaryCurrency: QuoteCurrency, hours: number) {
   return marketColumnHelper.columns([
     marketColumnHelper.accessor("item", {
       header: "物品",
       sortFn: "alphanumeric",
+      cell: (info) => <span className="whitespace-pre-wrap">{info.getValue()}</span>,
     }),
     marketColumnHelper.accessor("primaryPrice", {
       header: `${primaryCurrency} 報價 (${hours}h 平均)`,
       sortUndefined: "last",
       cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} ${primaryCurrency}`),
     }),
+    marketColumnHelper.accessor("primaryAmplitude", {
+      header: `${primaryCurrency} 漲幅 (${hours}h)`,
+      sortUndefined: "last",
+      cell: (info) => {
+        const change = info.getValue();
+        if (change === undefined) return "—";
+
+        const changeClassName = change > 0 ? "text-red-300" : change < 0 ? "text-emerald-300" : "text-gray-400";
+        return <span className={changeClassName}>{`${formatSignedAmount(change)} ${primaryCurrency}`}</span>;
+      },
+    }),
     marketColumnHelper.accessor("divinePrice", {
       header: `D 報價 (${hours}h 平均)`,
       sortUndefined: "last",
       cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} D`),
+    }),
+    marketColumnHelper.accessor("divineAmplitude", {
+      header: `D 漲幅 (${hours}h)`,
+      sortUndefined: "last",
+      cell: (info) => {
+        const change = info.getValue();
+        if (change === undefined) return "—";
+
+        const changeClassName = change > 0 ? "text-red-300" : change < 0 ? "text-emerald-300" : "text-gray-400";
+        return <span className={changeClassName}>{`${formatSignedAmount(change)} D`}</span>;
+      },
     }),
     marketColumnHelper.accessor("divineEquivalent", {
       header: `D 換算為 ${primaryCurrency}`,
@@ -209,7 +269,9 @@ function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion,
         return {
           item,
           primaryPrice,
+          primaryAmplitude: primaryStats.amplitude,
           divinePrice,
+          divineAmplitude: divineStats.amplitude,
           divineEquivalent,
           priceSpread,
           spreadPercent,

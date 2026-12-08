@@ -1,7 +1,9 @@
 export const currencyMarketSortIds = [
   "item",
   "primaryPrice",
+  "primaryAmplitude",
   "divinePrice",
+  "divineAmplitude",
   "divineEquivalent",
   "tradeDirection",
   "priceSpread",
