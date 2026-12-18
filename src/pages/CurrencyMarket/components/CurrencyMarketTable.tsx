@@ -14,6 +14,9 @@ interface MarketTableRow {
   item: string;
   primaryPrice: number | undefined;
   primaryAmplitude: number | undefined;
+  chaosPrice: number | undefined;
+  chaosAmplitude: number | undefined;
+  chaosEquivalent: number | undefined;
   divinePrice: number | undefined;
   divineAmplitude: number | undefined;
   divineEquivalent: number | undefined;
@@ -21,9 +24,17 @@ interface MarketTableRow {
   spreadPercent: number | undefined;
   tradeDirection: string;
   primaryVolume24h: number;
+  chaosVolume24h: number;
   divineVolume24h: number;
+  tradeVolume24h: number;
   estimatedIncome24h: number | undefined;
   estimatedIncomeDivine24h: number | undefined;
+}
+
+interface ComparableQuote {
+  currency: string;
+  price: number;
+  volume: number;
 }
 
 interface CurrencyMarketTableProps {
@@ -121,6 +132,37 @@ function formatSignedAmount(value: number | undefined): string {
   return formatAmount(value);
 }
 
+function renderPriceWithAmplitude(
+  price: number | undefined,
+  amplitude: number | undefined,
+  currency: string,
+  hours: number,
+  equivalentPrice?: number,
+  equivalentCurrency?: string,
+) {
+  if (price === undefined) return "—";
+
+  const formattedPrice = `${formatAmount(price)} ${currency}`;
+  const changeClassName = amplitude === undefined || amplitude === 0 ? "" : amplitude > 0 ? "text-red-300" : "text-emerald-300";
+  const priceDisplay = (
+    <span className="inline-flex flex-col leading-tight">
+      <span className={changeClassName}>{formattedPrice}</span>
+      {equivalentPrice !== undefined && equivalentCurrency !== undefined && (
+        <span className="text-xs text-gray-400">
+          ({formatAmount(equivalentPrice)} {equivalentCurrency})
+        </span>
+      )}
+    </span>
+  );
+  if (amplitude === undefined) return priceDisplay;
+
+  return (
+    <Tooltip title={`${hours}h 漲幅：${formatSignedAmount(amplitude)} ${currency}`} slotProps={{ tooltip: { sx: { fontSize: "0.875rem" } } }}>
+      <span className="inline-flex cursor-help">{priceDisplay}</span>
+    </Tooltip>
+  );
+}
+
 function makeColumns(primaryCurrency: QuoteCurrency, hours: number) {
   return marketColumnHelper.columns([
     marketColumnHelper.accessor("item", {
@@ -131,39 +173,23 @@ function makeColumns(primaryCurrency: QuoteCurrency, hours: number) {
     marketColumnHelper.accessor("primaryPrice", {
       header: `${primaryCurrency} 報價 (${hours}h 平均)`,
       sortUndefined: "last",
-      cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} ${primaryCurrency}`),
+      cell: (info) => renderPriceWithAmplitude(info.getValue(), info.row.original.primaryAmplitude, primaryCurrency, hours),
     }),
-    marketColumnHelper.accessor("primaryAmplitude", {
-      header: `${primaryCurrency} 漲幅 (${hours}h)`,
-      sortUndefined: "last",
-      cell: (info) => {
-        const change = info.getValue();
-        if (change === undefined) return "—";
-
-        const changeClassName = change > 0 ? "text-red-300" : change < 0 ? "text-emerald-300" : "text-gray-400";
-        return <span className={changeClassName}>{`${formatSignedAmount(change)} ${primaryCurrency}`}</span>;
-      },
-    }),
+    ...(primaryCurrency === "E"
+      ? [
+          marketColumnHelper.accessor("chaosPrice", {
+            header: `C 報價 (${hours}h 平均)`,
+            sortUndefined: "last",
+            cell: (info) =>
+              renderPriceWithAmplitude(info.getValue(), info.row.original.chaosAmplitude, "C", hours, info.row.original.chaosEquivalent, "E"),
+          }),
+        ]
+      : []),
     marketColumnHelper.accessor("divinePrice", {
       header: `D 報價 (${hours}h 平均)`,
       sortUndefined: "last",
-      cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} D`),
-    }),
-    marketColumnHelper.accessor("divineAmplitude", {
-      header: `D 漲幅 (${hours}h)`,
-      sortUndefined: "last",
-      cell: (info) => {
-        const change = info.getValue();
-        if (change === undefined) return "—";
-
-        const changeClassName = change > 0 ? "text-red-300" : change < 0 ? "text-emerald-300" : "text-gray-400";
-        return <span className={changeClassName}>{`${formatSignedAmount(change)} D`}</span>;
-      },
-    }),
-    marketColumnHelper.accessor("divineEquivalent", {
-      header: `D 換算為 ${primaryCurrency}`,
-      sortUndefined: "last",
-      cell: (info) => (info.getValue() === undefined ? "—" : `${formatAmount(info.getValue())} ${primaryCurrency}`),
+      cell: (info) =>
+        renderPriceWithAmplitude(info.getValue(), info.row.original.divineAmplitude, "D", hours, info.row.original.divineEquivalent, primaryCurrency),
     }),
     marketColumnHelper.accessor("tradeDirection", {
       header: "價差方向（理論）",
@@ -205,6 +231,14 @@ function makeColumns(primaryCurrency: QuoteCurrency, hours: number) {
       header: `${primaryCurrency} 成交量 (${hours}h)`,
       cell: (info) => formatAmount(info.getValue()),
     }),
+    ...(primaryCurrency === "E"
+      ? [
+          marketColumnHelper.accessor("chaosVolume24h", {
+            header: `C 成交量 (${hours}h)`,
+            cell: (info) => formatAmount(info.getValue()),
+          }),
+        ]
+      : []),
     marketColumnHelper.accessor("divineVolume24h", {
       header: `D 成交量 (${hours}h)`,
       cell: (info) => formatAmount(info.getValue()),
@@ -239,30 +273,47 @@ function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion,
         item,
         rates,
         primaryStats: getRecentRateStats(rates[primaryRateKey], now, hours),
+        chaosStats: getRecentRateStats(rates.chaos, now, hours),
         divineStats: getRecentRateStats(rates.divine, now, hours),
       }));
       const divineOrb = itemEntries.find(({ item }) => isDivineOrb(item))?.rates;
       const divineToPrimaryRate = validPrice(divineOrb?.[primaryRateKey]?.amount);
+      const divineToChaosRate = validPrice(divineOrb?.chaos?.amount);
+      const chaosToPrimaryRate =
+        primaryCurrency === "E" && divineToPrimaryRate !== undefined && divineToChaosRate !== undefined
+          ? divineToPrimaryRate / divineToChaosRate
+          : undefined;
 
-      return itemEntries.map(({ item, primaryStats, divineStats }) => {
+      return itemEntries.map(({ item, primaryStats, chaosStats, divineStats }) => {
         const primaryPrice = primaryStats.averagePrice;
+        const chaosEquivalent =
+          chaosStats.averagePrice !== undefined && chaosToPrimaryRate !== undefined ? chaosStats.averagePrice * chaosToPrimaryRate : undefined;
         const divinePrice = divineStats.averagePrice;
         const divineEquivalent = divinePrice !== undefined && divineToPrimaryRate !== undefined ? divinePrice * divineToPrimaryRate : undefined;
-        const signedPriceSpread = primaryPrice !== undefined && divineEquivalent !== undefined ? divineEquivalent - primaryPrice : undefined;
-        const priceSpread = signedPriceSpread === undefined ? undefined : Math.abs(signedPriceSpread);
-        const spreadPercent =
-          signedPriceSpread !== undefined && primaryPrice !== undefined ? (Math.abs(signedPriceSpread) / primaryPrice) * 100 : undefined;
+        const quotes: Array<{ currency: string; price: number | undefined; volume: number }> = [
+          { currency: primaryCurrency, price: primaryPrice, volume: primaryStats.volume },
+          ...(primaryCurrency === "E" ? [{ currency: "C", price: chaosEquivalent, volume: chaosStats.volume }] : []),
+          { currency: "D", price: divineEquivalent, volume: divineStats.volume },
+        ];
+        const availableQuotes = quotes.filter((quote): quote is ComparableQuote => quote.price !== undefined);
+        availableQuotes.sort((left, right) => left.price - right.price);
+        const lowestQuote = availableQuotes[0];
+        const highestQuote = availableQuotes[availableQuotes.length - 1];
+        const hasComparablePair = availableQuotes.length >= 2 && lowestQuote !== undefined && highestQuote !== undefined;
+        const priceSpread = hasComparablePair ? highestQuote.price - lowestQuote.price : undefined;
+        const spreadBasisPrice = primaryCurrency === "E" ? lowestQuote?.price : primaryPrice;
+        const spreadPercent = priceSpread !== undefined && spreadBasisPrice !== undefined ? (priceSpread / spreadBasisPrice) * 100 : undefined;
         const tradeDirection =
-          spreadPercent === undefined
+          spreadPercent === undefined || !hasComparablePair
             ? "—"
             : Math.abs(spreadPercent) < 0.01
               ? "無明顯價差"
-              : signedPriceSpread !== undefined && signedPriceSpread > 0
-                ? `${primaryCurrency} 買、D 賣`
-                : `D 買、${primaryCurrency} 賣`;
+              : `${lowestQuote.currency} 買、${highestQuote.currency} 賣`;
         const primaryVolume24h = primaryStats.volume;
+        const chaosVolume24h = chaosStats.volume;
         const divineVolume24h = divineStats.volume;
-        const estimatedIncome24h = priceSpread === undefined ? undefined : Math.min(primaryVolume24h, divineVolume24h) * priceSpread;
+        const tradeVolume24h = hasComparablePair ? Math.min(lowestQuote.volume, highestQuote.volume) : 0;
+        const estimatedIncome24h = priceSpread === undefined ? undefined : tradeVolume24h * priceSpread;
         const estimatedIncomeDivine24h =
           estimatedIncome24h !== undefined && divineToPrimaryRate !== undefined ? estimatedIncome24h / divineToPrimaryRate : undefined;
 
@@ -270,6 +321,9 @@ function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion,
           item,
           primaryPrice,
           primaryAmplitude: primaryStats.amplitude,
+          chaosPrice: chaosStats.averagePrice,
+          chaosAmplitude: chaosStats.amplitude,
+          chaosEquivalent,
           divinePrice,
           divineAmplitude: divineStats.amplitude,
           divineEquivalent,
@@ -277,7 +331,9 @@ function getTableData(data: TCurrencyChange | undefined, poeVersion: POEVersion,
           spreadPercent,
           tradeDirection,
           primaryVolume24h,
+          chaosVolume24h,
           divineVolume24h,
+          tradeVolume24h,
           estimatedIncome24h,
           estimatedIncomeDivine24h,
         };
@@ -290,10 +346,7 @@ export function CurrencyMarketTable({ data, poeVersion, league, minimumVolume, h
   const navigate = useNavigate({ from: "/currency-market" });
   const primaryCurrency: QuoteCurrency = poeVersion === "poe2" ? "E" : "C";
   const marketRows = useMemo(() => getTableData(data, poeVersion, league, hours), [data, hours, league, poeVersion]);
-  const tableData = useMemo(
-    () => marketRows.filter((row) => row.primaryVolume24h >= minimumVolume && row.divineVolume24h >= minimumVolume),
-    [marketRows, minimumVolume],
-  );
+  const tableData = useMemo(() => marketRows.filter((row) => row.tradeVolume24h >= minimumVolume), [marketRows, minimumVolume]);
   const columns = useMemo(() => makeColumns(primaryCurrency, hours), [hours, primaryCurrency]);
   const sorting: SortingState = search.sort ? [{ id: search.sort, desc: search.desc }] : [{ id: "estimatedIncome24h", desc: true }];
   const table = useTable({

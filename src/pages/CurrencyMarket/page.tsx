@@ -51,16 +51,16 @@ export function CurrencyMarket() {
     { wait: 250 },
   );
   const primaryCurrency: QuoteCurrency = poeVersion === "poe2" ? "E" : "C";
-  const primaryRateKey = poeVersion === "poe2" ? "exalted" : "chaos";
-  const divineToPrimaryRate = useMemo(() => {
+  const divineRateLabel = useMemo(() => {
     const divineOrb = Object.entries(data?.[activeLeague] ?? {}).find(([item]) => isDivineOrb(item))?.[1];
-    const amount = divineOrb?.[primaryRateKey]?.amount;
-    return typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : undefined;
-  }, [activeLeague, data, primaryRateKey]);
-  const divineRateLabel =
-    divineToPrimaryRate === undefined
-      ? "—"
-      : `${new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 3 }).format(divineToPrimaryRate)} ${primaryCurrency}`;
+    const formatRate = (amount: number | null | undefined) =>
+      typeof amount === "number" && Number.isFinite(amount) && amount > 0
+        ? new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 3 }).format(amount)
+        : "—";
+    const chaosRate = `${formatRate(divineOrb?.chaos?.amount)} C`;
+    if (poeVersion === "poe1") return chaosRate;
+    return `${chaosRate} ≈ ${formatRate(divineOrb?.exalted?.amount)} E`;
+  }, [activeLeague, data, poeVersion]);
 
   function handlePoeVersionChange(_: MouseEvent<HTMLElement>, value: POEVersion | null) {
     if (value === null) return;

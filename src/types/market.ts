@@ -16,7 +16,7 @@ interface TQuoteHistoryEntry {
 interface TItemRate {
   chaos?: TQuoteRate;
   exalted?: TQuoteRate;
-  divine: TQuoteRate;
+  divine?: TQuoteRate;
 }
 
 export interface TCurrencyChange {
