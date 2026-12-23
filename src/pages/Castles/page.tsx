@@ -39,6 +39,47 @@ const factionColors: Record<string, string> = {
   Maraketh: "#fb923c",
   Vaal: "#f87171",
 };
+const fullPowerByCastleCount = [
+  [10, 8_285_714],
+  [20, 4_000_000],
+  [30, 1_000_000],
+  [40, 700_000],
+  [50, 400_000],
+  [60, 300_000],
+] as const;
+
+function estimateFullPower(castleCount: number) {
+  if (castleCount <= fullPowerByCastleCount[0][0]) return fullPowerByCastleCount[0][1];
+  const last = fullPowerByCastleCount[fullPowerByCastleCount.length - 1];
+  if (castleCount >= last[0]) return last[1];
+
+  for (let index = 1; index < fullPowerByCastleCount.length; index += 1) {
+    const [upperCount, upperPower] = fullPowerByCastleCount[index];
+    const [lowerCount, lowerPower] = fullPowerByCastleCount[index - 1];
+    if (castleCount <= upperCount) {
+      const progress = (castleCount - lowerCount) / (upperCount - lowerCount);
+      return lowerPower + (upperPower - lowerPower) * progress;
+    }
+  }
+
+  return last[1];
+}
+
+function strengthSectorPath(cx: number, cy: number, radius: number, strength: number) {
+  const progress = Math.max(0, Math.min(1, strength));
+  if (progress <= 0) return "";
+  if (progress >= 1) return "";
+
+  const startAngle = -Math.PI / 2;
+  const endAngle = startAngle + progress * Math.PI * 2;
+  const startX = cx + Math.cos(startAngle) * radius;
+  const startY = cy + Math.sin(startAngle) * radius;
+  const endX = cx + Math.cos(endAngle) * radius;
+  const endY = cy + Math.sin(endAngle) * radius;
+  const largeArc = progress > 0.5 ? 1 : 0;
+
+  return `M ${cx} ${cy} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`;
+}
 
 function coordinates(x: number, y: number, bounds: { minX: number; maxX: number; minY: number; maxY: number }) {
   return {
@@ -198,6 +239,10 @@ export function Castles() {
               {castles.map((castle) => {
                 const point = coordinates(castle.block_x, castle.block_y, bounds);
                 const color = factionColors[castle.faction] ?? "#9ca3af";
+                const relativeStrength = Math.max(0, Math.min(1, castle.relative_strength));
+                const powerRatio = Math.max(0.1, relativeStrength);
+                const factionFullPower = estimateFullPower(factionCounts[castle.faction] ?? 0);
+                const possiblePower = Math.round(factionFullPower * powerRatio);
                 return (
                   <Tooltip
                     key={castle.index}
@@ -215,6 +260,9 @@ export function Castles() {
                         <div>佔領者：{castle.account}</div>
                         <div>指揮官：{castle.commanders}</div>
                         <div>相對實力：{(castle.relative_strength * 100).toFixed(1)}%</div>
+                        <div>可能戰力：{possiblePower.toLocaleString("en-US")}</div>
+                        <div>Full Power：{Math.round(factionFullPower).toLocaleString("en-US")}</div>
+                        {relativeStrength < 0.1 && <div>戰力套用 10% 最低下限</div>}
                         <div>佔領時間：{capturedLabel(castle.captured)}</div>
                       </div>
                     }
@@ -238,12 +286,28 @@ export function Castles() {
                         cx={point.x}
                         cy={point.y}
                         r="7"
-                        fill={matchingIndices.has(castle.index) ? "#facc15" : color}
+                        fill={color}
+                        fillOpacity="0.2"
                         stroke="#111827"
                         strokeWidth="2"
                         opacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.25 : 1}
                         className="transition-all duration-100"
                       />
+                      {relativeStrength >= 1 ? (
+                        <circle
+                          cx={point.x}
+                          cy={point.y}
+                          r="7"
+                          fill={color}
+                          opacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.25 : 1}
+                        />
+                      ) : (
+                        <path
+                          d={strengthSectorPath(point.x, point.y, 7, relativeStrength)}
+                          fill={color}
+                          opacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.25 : 1}
+                        />
+                      )}
                     </g>
                   </Tooltip>
                 );
