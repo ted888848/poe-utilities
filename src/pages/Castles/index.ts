@@ -1,0 +1,1 @@
+export { castlesRoute } from "./router";

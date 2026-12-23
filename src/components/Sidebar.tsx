@@ -19,6 +19,11 @@ const items: SidebarItem[] = [
     to: "/currency-market",
     icon: "i-material-symbols-currency-bitcoin-outline",
   },
+  {
+    label: "聯盟城堡",
+    to: "/castles",
+    icon: "i-material-symbols-fort",
+  },
 ];
 
 export function Sidebar() {

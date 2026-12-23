@@ -1,0 +1,257 @@
+import { Button, TextField, Tooltip } from "@mui/material";
+import { useQuery } from "@tanstack/react-query";
+import axios from "axios";
+import { useState } from "react";
+
+interface Castle {
+  index: number;
+  block_x: number;
+  block_y: number;
+  captured: string;
+  faction: string;
+  account: string;
+  relative_strength: number;
+  commanders: number;
+  adjacent_castle_indices: number[];
+}
+
+interface CastleResponse {
+  data: Castle[];
+  meta: { last_update: string };
+}
+
+const apiUrl = "https://price-check-server.ted888848.workers.dev/poe2-endgame-castles";
+
+const width = 1000;
+const height = 620;
+const padding = 48;
+const rotation = -51;
+const radians = (Math.abs(rotation) * Math.PI) / 180;
+const mapWidth = width - padding * 2;
+const mapHeight = height - padding * 2;
+const rotatedScale = Math.min(
+  height / (mapWidth * Math.cos(radians) + mapHeight * Math.sin(radians)),
+  height / (mapWidth * Math.sin(radians) + mapHeight * Math.cos(radians)),
+);
+const factionColors: Record<string, string> = {
+  Ezomyte: "#60a5fa",
+  Karui: "#4ade80",
+  Maraketh: "#fb923c",
+  Vaal: "#f87171",
+};
+
+function coordinates(x: number, y: number, bounds: { minX: number; maxX: number; minY: number; maxY: number }) {
+  return {
+    x: padding + ((x - bounds.minX) / (bounds.maxX - bounds.minX)) * (width - padding * 2),
+    y: padding + ((bounds.maxY - y) / (bounds.maxY - bounds.minY)) * (height - padding * 2),
+  };
+}
+
+function capturedLabel(value: string) {
+  return new Intl.DateTimeFormat("zh-TW", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Taipei",
+  }).format(new Date(value));
+}
+
+export function Castles() {
+  const [query, setQuery] = useState("");
+  const [showActualPosition, setShowActualPosition] = useState(false);
+  const {
+    data: castleData,
+    isPending,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ["endgame-castles"],
+    queryFn: async () => (await axios.get<CastleResponse>(apiUrl)).data,
+  });
+
+  if (isPending) {
+    return <p className="p-6 text-gray-300">正在載入城堡資料…</p>;
+  }
+
+  if (isError || !castleData) {
+    return (
+      <section className="space-y-2 p-6">
+        <h1 className="text-2xl font-bold">無法載入城堡資料</h1>
+        <p className="text-gray-400">{error instanceof Error ? error.message : "請稍後再試。"}</p>
+      </section>
+    );
+  }
+
+  const castles = castleData.data;
+  const bounds = {
+    minX: Math.min(...castles.map((castle) => castle.block_x)),
+    maxX: Math.max(...castles.map((castle) => castle.block_x)),
+    minY: Math.min(...castles.map((castle) => castle.block_y)),
+    maxY: Math.max(...castles.map((castle) => castle.block_y)),
+  };
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const matchingIndices = new Set(
+    normalizedQuery
+      ? castles
+          .filter((castle) =>
+            [
+              castle.index,
+              castle.block_x,
+              castle.block_y,
+              castle.faction,
+              castle.account,
+              castle.commanders,
+              castle.relative_strength,
+              castle.captured,
+            ]
+              .join(" ")
+              .toLocaleLowerCase()
+              .includes(normalizedQuery),
+          )
+          .map((castle) => castle.index)
+      : [],
+  );
+  const castlesByIndex = new Map(castles.map((castle) => [castle.index, castle]));
+  const factionCounts = castles.reduce<Record<string, number>>((counts, castle) => {
+    counts[castle.faction] = (counts[castle.faction] ?? 0) + 1;
+    return counts;
+  }, {});
+
+  return (
+    <section className="mx-auto max-w-7xl space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="mb-1 text-sm text-gray-400">Path of Exile 2</p>
+          <h1 className="text-3xl font-bold">瓦爾克拉斯征服者・城堡地圖</h1>
+          <p className="mt-2 text-sm text-gray-400">共 {castles.length} 座城堡，搜尋後會高亮符合項目。</p>
+        </div>
+        <p className="text-sm text-gray-400">資料更新：{capturedLabel(castleData.meta.last_update)}</p>
+      </header>
+
+      <div className="overflow-hidden rounded-xl border border-gray-700 bg-gray-900">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-gray-700 px-4 py-3 text-sm">
+          {Object.entries(factionColors).map(([faction, color]) => (
+            <span key={faction} className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} />
+              {faction} <span className="font-semibold text-gray-100">{factionCounts[faction] ?? 0}</span>
+            </span>
+          ))}
+          <span className="text-gray-400">線條代表相鄰城堡</span>
+          <TextField
+            size="small"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="搜尋編號、陣營、玩家、座標…"
+            slotProps={{ htmlInput: { "aria-label": "搜尋城堡資訊" } }}
+            sx={{ minWidth: 260, ml: "auto" }}
+          />
+          {normalizedQuery && <span className="whitespace-nowrap text-gray-300">符合 {matchingIndices.size} 座</span>}
+          <Button
+            size="small"
+            variant={showActualPosition ? "contained" : "outlined"}
+            aria-pressed={showActualPosition}
+            onClick={() => setShowActualPosition((current) => !current)}
+          >
+            輿圖位置參考模式
+          </Button>
+        </div>
+        <div className="overflow-auto p-3">
+          <svg
+            className="mx-auto block max-w-full min-w-[680px]"
+            viewBox={showActualPosition ? `${(width - height) / 2} 0 ${height} ${height}` : `0 0 ${width} ${height}`}
+            role="img"
+            aria-label="依 X、Y 座標排列的聯盟城堡地圖"
+          >
+            <g
+              transform={
+                showActualPosition
+                  ? `translate(${width / 2} ${height / 2}) scale(${rotatedScale}) rotate(${rotation}) translate(${-width / 2} ${-height / 2})`
+                  : undefined
+              }
+            >
+              <defs>
+                <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                  <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#ffffff" strokeOpacity="0.045" />
+                </pattern>
+              </defs>
+              <rect width={width} height={height} fill="url(#grid)" />
+              {castles.flatMap((castle) =>
+                castle.adjacent_castle_indices.flatMap((index) => {
+                  if (index <= castle.index) return [];
+                  const neighbor = castlesByIndex.get(index);
+                  if (!neighbor) return [];
+                  const from = coordinates(castle.block_x, castle.block_y, bounds);
+                  const to = coordinates(neighbor.block_x, neighbor.block_y, bounds);
+                  return (
+                    <line
+                      key={`${castle.index}-${index}`}
+                      x1={from.x}
+                      y1={from.y}
+                      x2={to.x}
+                      y2={to.y}
+                      stroke="#94a3b8"
+                      strokeOpacity="0.2"
+                      strokeWidth="1.5"
+                    />
+                  );
+                }),
+              )}
+              {castles.map((castle) => {
+                const point = coordinates(castle.block_x, castle.block_y, bounds);
+                const color = factionColors[castle.faction] ?? "#9ca3af";
+                return (
+                  <Tooltip
+                    key={castle.index}
+                    placement="right"
+                    enterDelay={0}
+                    enterNextDelay={0}
+                    leaveDelay={0}
+                    title={
+                      <div className="space-y-1 py-1 text-sm">
+                        <strong className="block text-base">城堡 #{castle.index}</strong>
+                        <div>
+                          座標：({castle.block_x}, {castle.block_y})
+                        </div>
+                        <div>陣營：{castle.faction}</div>
+                        <div>佔領者：{castle.account}</div>
+                        <div>指揮官：{castle.commanders}</div>
+                        <div>相對實力：{(castle.relative_strength * 100).toFixed(1)}%</div>
+                        <div>佔領時間：{capturedLabel(castle.captured)}</div>
+                      </div>
+                    }
+                    slotProps={{ tooltip: { sx: { maxWidth: 320, p: 1.5 } } }}
+                  >
+                    <g
+                      className="cursor-help outline-none"
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`城堡 ${castle.index}，${castle.faction}，${castle.account}`}
+                    >
+                      <circle
+                        cx={point.x}
+                        cy={point.y}
+                        r={matchingIndices.has(castle.index) ? 17 : 12}
+                        fill={matchingIndices.has(castle.index) ? "#facc15" : color}
+                        fillOpacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.08 : 0.28}
+                        className="transition-all duration-100"
+                      />
+                      <circle
+                        cx={point.x}
+                        cy={point.y}
+                        r="7"
+                        fill={matchingIndices.has(castle.index) ? "#facc15" : color}
+                        stroke="#111827"
+                        strokeWidth="2"
+                        opacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.25 : 1}
+                        className="transition-all duration-100"
+                      />
+                    </g>
+                  </Tooltip>
+                );
+              })}
+            </g>
+          </svg>
+        </div>
+      </div>
+    </section>
+  );
+}
