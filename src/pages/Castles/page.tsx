@@ -402,7 +402,9 @@ export function Castles() {
                   key={castle.index}
                   type="button"
                   aria-pressed={selectedCastleIndex === castle.index}
-                  onClick={() => setSelectedCastleIndex(castle.index)}
+                  onClick={() =>
+                    setSelectedCastleIndex((current) => (current === castle.index ? null : castle.index))
+                  }
                   onMouseEnter={() => setHoveredCastleIndex(castle.index)}
                   onMouseLeave={() => setHoveredCastleIndex(null)}
                   onFocus={() => setHoveredCastleIndex(castle.index)}
