@@ -108,6 +108,8 @@ function durationLabel(hours: number) {
 export function Castles() {
   const [query, setQuery] = useState("");
   const [showActualPosition, setShowActualPosition] = useState(false);
+  const [selectedCastleIndex, setSelectedCastleIndex] = useState<number | null>(null);
+  const [hoveredCastleIndex, setHoveredCastleIndex] = useState<number | null>(null);
   const {
     data: castleData,
     isPending,
@@ -162,6 +164,9 @@ export function Castles() {
       : [],
   );
   const castlesByIndex = new Map(castles.map((castle) => [castle.index, castle]));
+  const recentCastles = [...castles].sort(
+    (first, second) => new Date(second.captured).getTime() - new Date(first.captured).getTime(),
+  );
   const factionCounts = castles.reduce<Record<string, number>>((counts, castle) => {
     counts[castle.faction] = (counts[castle.faction] ?? 0) + 1;
     return counts;
@@ -183,7 +188,8 @@ export function Castles() {
         </div>
       </header>
 
-      <div className="overflow-hidden rounded-xl border border-gray-700 bg-gray-900">
+      <div className="flex flex-col items-start gap-4 lg:flex-row">
+        <div className="min-w-0 flex-1 overflow-hidden rounded-xl border border-gray-700 bg-gray-900">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-gray-700 px-4 py-3 text-sm">
           {Object.entries(factionColors).map(([faction, color]) => (
             <span key={faction} className="flex items-center gap-2">
@@ -254,6 +260,8 @@ export function Castles() {
               {castles.map((castle) => {
                 const point = coordinates(castle.block_x, castle.block_y, bounds);
                 const color = factionColors[castle.faction] ?? "#9ca3af";
+                const highlighted =
+                  selectedCastleIndex === castle.index || hoveredCastleIndex === castle.index;
                 const relativeStrength = Math.max(0, Math.min(1, castle.relative_strength));
                 const powerRatio = 0.1 + relativeStrength * 0.9;
                 const factionFullPower = estimateFullPower(factionCounts[castle.faction] ?? 0);
@@ -322,6 +330,10 @@ export function Castles() {
                   >
                     <g
                       className="cursor-help outline-none"
+                      onMouseEnter={() => setHoveredCastleIndex(castle.index)}
+                      onMouseLeave={() => setHoveredCastleIndex(null)}
+                      onFocus={() => setHoveredCastleIndex(castle.index)}
+                      onBlur={() => setHoveredCastleIndex(null)}
                       tabIndex={0}
                       role="button"
                       aria-label={`城堡 ${castle.index}，${castle.faction}，${castle.account}`}
@@ -329,9 +341,15 @@ export function Castles() {
                       <circle
                         cx={point.x}
                         cy={point.y}
-                        r={matchingIndices.has(castle.index) ? 17 : 12}
-                        fill={matchingIndices.has(castle.index) ? "#facc15" : color}
-                        fillOpacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.08 : 0.28}
+                        r={highlighted ? 20 : matchingIndices.has(castle.index) ? 17 : 12}
+                        fill={highlighted || matchingIndices.has(castle.index) ? "#facc15" : color}
+                        fillOpacity={
+                          normalizedQuery && !matchingIndices.has(castle.index) && !highlighted
+                            ? 0.08
+                            : highlighted
+                              ? 0.55
+                              : 0.28
+                        }
                         className="transition-all duration-100"
                       />
                       <circle
@@ -367,6 +385,46 @@ export function Castles() {
             </g>
           </svg>
         </div>
+        </div>
+        <aside className="flex h-[calc(100vh-9rem)] max-h-[calc(100vh-9rem)] min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-xl border border-gray-700 bg-gray-900 lg:sticky lg:top-4 lg:w-72">
+          <header className="shrink-0 border-b border-gray-700 px-4 py-3">
+            <h2 className="font-semibold">最近佔領</h2>
+            <p className="mt-1 text-xs text-gray-400">依佔領時間由新到舊排列</p>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {recentCastles.map((castle) => {
+              const highlighted =
+                selectedCastleIndex === castle.index || hoveredCastleIndex === castle.index;
+              const color = factionColors[castle.faction] ?? "#9ca3af";
+
+              return (
+                <button
+                  key={castle.index}
+                  type="button"
+                  aria-pressed={selectedCastleIndex === castle.index}
+                  onClick={() => setSelectedCastleIndex(castle.index)}
+                  onMouseEnter={() => setHoveredCastleIndex(castle.index)}
+                  onMouseLeave={() => setHoveredCastleIndex(null)}
+                  onFocus={() => setHoveredCastleIndex(castle.index)}
+                  onBlur={() => setHoveredCastleIndex(null)}
+                  className={`flex w-full flex-col gap-1 border-b border-gray-800 px-4 py-3 text-left transition-colors hover:bg-gray-800 focus-visible:bg-gray-800 focus-visible:outline-none ${
+                    highlighted ? "bg-gray-800" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-sm font-semibold text-gray-100">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                    城堡 #{castle.index}
+                    <span className="ml-auto text-xs font-normal text-gray-400">{castle.faction}</span>
+                  </span>
+                  <span className="truncate pl-[18px] text-xs text-gray-300">{castle.account}</span>
+                  <time className="pl-[18px] text-xs text-gray-500" dateTime={castle.captured}>
+                    {capturedLabel(castle.captured)}
+                  </time>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
       </div>
     </section>
   );
