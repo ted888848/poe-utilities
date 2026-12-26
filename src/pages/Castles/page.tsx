@@ -240,7 +240,7 @@ export function Castles() {
                 const point = coordinates(castle.block_x, castle.block_y, bounds);
                 const color = factionColors[castle.faction] ?? "#9ca3af";
                 const relativeStrength = Math.max(0, Math.min(1, castle.relative_strength));
-                const powerRatio = Math.max(0.1, relativeStrength);
+                const powerRatio = 0.1 + relativeStrength * 0.9;
                 const factionFullPower = estimateFullPower(factionCounts[castle.faction] ?? 0);
                 const possiblePower = Math.round(factionFullPower * powerRatio);
                 return (
@@ -260,9 +260,9 @@ export function Castles() {
                         <div>佔領者：{castle.account}</div>
                         <div>指揮官：{castle.commanders}</div>
                         <div>相對實力：{(castle.relative_strength * 100).toFixed(1)}%</div>
+                        <div>戰力倍率：{(powerRatio * 100).toFixed(1)}%</div>
                         <div>可能戰力：{possiblePower.toLocaleString("en-US")}</div>
                         <div>Full Power：{Math.round(factionFullPower).toLocaleString("en-US")}</div>
-                        {relativeStrength < 0.1 && <div>戰力套用 10% 最低下限</div>}
                         <div>佔領時間：{capturedLabel(castle.captured)}</div>
                       </div>
                     }
