@@ -104,6 +104,7 @@ export function Castles() {
     isPending,
     isError,
     error,
+    refetch: refetchCastleData,
   } = useQuery({
     queryKey: ["endgame-castles"],
     queryFn: async () => (await axios.get<CastleResponse>(apiUrl)).data,
@@ -165,7 +166,12 @@ export function Castles() {
           <h1 className="text-3xl font-bold">瓦爾克拉斯征服者・城堡地圖</h1>
           <p className="mt-2 text-sm text-gray-400">共 {castles.length} 座城堡，搜尋後會高亮符合項目。</p>
         </div>
-        <p className="text-sm text-gray-400">資料更新：{capturedLabel(castleData.meta.last_update)}</p>
+        <div className="center gap-4">
+          <p className="text-sm text-gray-400">資料更新：{capturedLabel(castleData.meta.last_update)}</p>
+          <Button size="small" variant="contained" onClick={() => refetchCastleData()} disabled={isPending}>
+            更新資料
+          </Button>
+        </div>
       </header>
 
       <div className="overflow-hidden rounded-xl border border-gray-700 bg-gray-900">
