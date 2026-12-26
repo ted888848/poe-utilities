@@ -96,6 +96,15 @@ function capturedLabel(value: string) {
   }).format(new Date(value));
 }
 
+function durationLabel(hours: number) {
+  const roundedHours = Math.ceil(hours);
+  const days = Math.floor(roundedHours / 24);
+  const remainingHours = roundedHours % 24;
+  if (days === 0) return `${remainingHours} 小時`;
+  if (remainingHours === 0) return `${days} 天`;
+  return `${days} 天 ${remainingHours} 小時`;
+}
+
 export function Castles() {
   const [query, setQuery] = useState("");
   const [showActualPosition, setShowActualPosition] = useState(false);
@@ -249,6 +258,35 @@ export function Castles() {
                 const powerRatio = 0.1 + relativeStrength * 0.9;
                 const factionFullPower = estimateFullPower(factionCounts[castle.faction] ?? 0);
                 const possiblePower = Math.round(factionFullPower * powerRatio);
+                const adjacentEnemyCastles = castle.adjacent_castle_indices
+                  .map((index) => castlesByIndex.get(index))
+                  .filter(
+                    (neighbor): neighbor is Castle =>
+                      neighbor !== undefined && neighbor.faction !== castle.faction,
+                  );
+                const adjacentEnemyCommanders = adjacentEnemyCastles.reduce(
+                  (total, enemyCastle) => total + enemyCastle.commanders,
+                  0,
+                );
+                const commanderAdvantage = Math.max(castle.commanders - adjacentEnemyCommanders, 0);
+                const hourlyChangePercent =
+                  0.5 - adjacentEnemyCastles.length + commanderAdvantage * 0.05;
+                const hoursToEndpoint =
+                  hourlyChangePercent > 0
+                    ? ((1 - relativeStrength) * 100) / hourlyChangePercent
+                    : hourlyChangePercent < 0
+                      ? (relativeStrength * 100) / Math.abs(hourlyChangePercent)
+                      : null;
+                const endpointLabel =
+                  hourlyChangePercent > 0
+                    ? relativeStrength >= 1
+                      ? "已達 100%"
+                      : `到 100% 約 ${durationLabel(hoursToEndpoint ?? 0)}`
+                    : hourlyChangePercent < 0
+                      ? relativeStrength <= 0
+                        ? "已達 0%"
+                        : `到 0% 約 ${durationLabel(hoursToEndpoint ?? 0)}`
+                      : "淨變化為 0%，維持目前實力";
                 return (
                   <Tooltip
                     key={castle.index}
@@ -269,6 +307,14 @@ export function Castles() {
                         <div>戰力倍率：{(powerRatio * 100).toFixed(1)}%</div>
                         <div>可能戰力：{possiblePower.toLocaleString("en-US")}</div>
                         <div>Full Power：{Math.round(factionFullPower).toLocaleString("en-US")}</div>
+                        <div>相鄰敵方城堡：{adjacentEnemyCastles.length}</div>
+                        <div>相鄰敵方指揮官：{adjacentEnemyCommanders}</div>
+                        <div>指揮官優勢：{commanderAdvantage}</div>
+                        <div>
+                          每小時變化：{hourlyChangePercent >= 0 ? "+" : ""}
+                          {hourlyChangePercent.toFixed(2)}%
+                        </div>
+                        <div>{endpointLabel}</div>
                         <div>佔領時間：{capturedLabel(castle.captured)}</div>
                       </div>
                     }
