@@ -1,4 +1,4 @@
-import { Button, TextField, Tooltip } from "@mui/material";
+import { Button, Tab, Tabs, TextField, Tooltip } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import { useState } from "react";
@@ -109,7 +109,10 @@ export function Castles() {
   const [query, setQuery] = useState("");
   const [showActualPosition, setShowActualPosition] = useState(false);
   const [selectedCastleIndex, setSelectedCastleIndex] = useState<number | null>(null);
+  const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
   const [hoveredCastleIndex, setHoveredCastleIndex] = useState<number | null>(null);
+  const [hoveredAccount, setHoveredAccount] = useState<string | null>(null);
+  const [sidebarTab, setSidebarTab] = useState<"recent" | "players">("recent");
   const {
     data: castleData,
     isPending,
@@ -171,6 +174,22 @@ export function Castles() {
     counts[castle.faction] = (counts[castle.faction] ?? 0) + 1;
     return counts;
   }, {});
+  const playerCastleCounts = castles.reduce<Record<string, number>>((counts, castle) => {
+    counts[castle.account] = (counts[castle.account] ?? 0) + 1;
+    return counts;
+  }, {});
+  const playersByCastleCount = Object.entries(playerCastleCounts).sort(
+    ([firstAccount, firstCount], [secondAccount, secondCount]) =>
+      secondCount - firstCount || firstAccount.localeCompare(secondAccount),
+  );
+
+  function changeSidebarTab(value: "recent" | "players") {
+    setSidebarTab(value);
+    setSelectedCastleIndex(null);
+    setSelectedAccount(null);
+    setHoveredCastleIndex(null);
+    setHoveredAccount(null);
+  }
 
   return (
     <section className="mx-auto max-w-7xl space-y-5">
@@ -261,7 +280,10 @@ export function Castles() {
                 const point = coordinates(castle.block_x, castle.block_y, bounds);
                 const color = factionColors[castle.faction] ?? "#9ca3af";
                 const highlighted =
-                  selectedCastleIndex === castle.index || hoveredCastleIndex === castle.index;
+                  selectedCastleIndex === castle.index ||
+                  hoveredCastleIndex === castle.index ||
+                  selectedAccount === castle.account ||
+                  hoveredAccount === castle.account;
                 const relativeStrength = Math.max(0, Math.min(1, castle.relative_strength));
                 const powerRatio = 0.1 + relativeStrength * 0.9;
                 const factionFullPower = estimateFullPower(factionCounts[castle.faction] ?? 0);
@@ -360,7 +382,7 @@ export function Castles() {
                         fillOpacity="0.2"
                         stroke="#111827"
                         strokeWidth="2"
-                        opacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.25 : 1}
+                        opacity={normalizedQuery && !matchingIndices.has(castle.index) && !highlighted ? 0.25 : 1}
                         className="transition-all duration-100"
                       />
                       {relativeStrength >= 1 ? (
@@ -369,7 +391,7 @@ export function Castles() {
                           cy={point.y}
                           r="7"
                           fill={color}
-                          opacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.25 : 1}
+                          opacity={normalizedQuery && !matchingIndices.has(castle.index) && !highlighted ? 0.25 : 1}
                         />
                       ) : (
                         <path
@@ -387,44 +409,88 @@ export function Castles() {
         </div>
         </div>
         <aside className="flex h-[calc(100vh-9rem)] max-h-[calc(100vh-9rem)] min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-xl border border-gray-700 bg-gray-900 lg:sticky lg:top-4 lg:w-72">
-          <header className="shrink-0 border-b border-gray-700 px-4 py-3">
-            <h2 className="font-semibold">最近佔領</h2>
-            <p className="mt-1 text-xs text-gray-400">依佔領時間由新到舊排列</p>
-          </header>
+          <Tabs
+            value={sidebarTab}
+            onChange={(_, value: "recent" | "players") => changeSidebarTab(value)}
+            variant="fullWidth"
+            aria-label="城堡側欄檢視方式"
+            sx={{ flexShrink: 0, borderBottom: 1, borderColor: "divider" }}
+          >
+            <Tab value="recent" label="最近佔領" />
+            <Tab value="players" label="玩家統計" />
+          </Tabs>
+          <p className="shrink-0 px-4 py-2 text-xs text-gray-400">
+            {sidebarTab === "recent" ? "依佔領時間由新到舊排列" : `共 ${playersByCastleCount.length} 位玩家`}
+          </p>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {recentCastles.map((castle) => {
-              const highlighted =
-                selectedCastleIndex === castle.index || hoveredCastleIndex === castle.index;
-              const color = factionColors[castle.faction] ?? "#9ca3af";
+            {sidebarTab === "recent"
+              ? recentCastles.map((castle) => {
+                  const highlighted =
+                    selectedCastleIndex === castle.index ||
+                    hoveredCastleIndex === castle.index ||
+                    selectedAccount === castle.account ||
+                    hoveredAccount === castle.account;
+                  const color = factionColors[castle.faction] ?? "#9ca3af";
 
-              return (
-                <button
-                  key={castle.index}
-                  type="button"
-                  aria-pressed={selectedCastleIndex === castle.index}
-                  onClick={() =>
-                    setSelectedCastleIndex((current) => (current === castle.index ? null : castle.index))
-                  }
-                  onMouseEnter={() => setHoveredCastleIndex(castle.index)}
-                  onMouseLeave={() => setHoveredCastleIndex(null)}
-                  onFocus={() => setHoveredCastleIndex(castle.index)}
-                  onBlur={() => setHoveredCastleIndex(null)}
-                  className={`flex w-full flex-col gap-1 border-b border-gray-800 px-4 py-3 text-left transition-colors hover:bg-gray-800 focus-visible:bg-gray-800 focus-visible:outline-none ${
-                    highlighted ? "bg-gray-800" : ""
-                  }`}
-                >
-                  <span className="flex items-center gap-2 text-sm font-semibold text-gray-100">
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-                    城堡 #{castle.index}
-                    <span className="ml-auto text-xs font-normal text-gray-400">{castle.faction}</span>
-                  </span>
-                  <span className="truncate pl-[18px] text-xs text-gray-300">{castle.account}</span>
-                  <time className="pl-[18px] text-xs text-gray-500" dateTime={castle.captured}>
-                    {capturedLabel(castle.captured)}
-                  </time>
-                </button>
-              );
-            })}
+                  return (
+                    <button
+                      key={castle.index}
+                      type="button"
+                      aria-pressed={selectedCastleIndex === castle.index}
+                      onClick={() => {
+                        setSelectedAccount(null);
+                        setSelectedCastleIndex((current) => (current === castle.index ? null : castle.index));
+                      }}
+                      onMouseEnter={() => setHoveredCastleIndex(castle.index)}
+                      onMouseLeave={() => setHoveredCastleIndex(null)}
+                      onFocus={() => setHoveredCastleIndex(castle.index)}
+                      onBlur={() => setHoveredCastleIndex(null)}
+                      className={`flex w-full flex-col gap-1 border-b border-gray-800 px-4 py-3 text-left transition-colors hover:bg-gray-800 focus-visible:bg-gray-800 focus-visible:outline-none ${
+                        highlighted ? "bg-gray-800" : ""
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 text-sm font-semibold text-gray-100">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                        城堡 #{castle.index}
+                        <span className="ml-auto text-xs font-normal text-gray-400">{castle.faction}</span>
+                      </span>
+                      <span className="truncate pl-[18px] text-xs text-gray-300">{castle.account}</span>
+                      <time className="pl-[18px] text-xs text-gray-500" dateTime={castle.captured}>
+                        {capturedLabel(castle.captured)}
+                      </time>
+                    </button>
+                  );
+                })
+              : playersByCastleCount.map(([account, castleCount]) => {
+                  const highlighted = selectedAccount === account || hoveredAccount === account;
+                  const playerFaction = castles.find((castle) => castle.account === account)?.faction;
+                  const color = playerFaction ? factionColors[playerFaction] ?? "#9ca3af" : "#9ca3af";
+
+                  return (
+                    <button
+                      key={account}
+                      type="button"
+                      aria-pressed={selectedAccount === account}
+                      onClick={() => {
+                        setSelectedCastleIndex(null);
+                        setSelectedAccount((current) => (current === account ? null : account));
+                      }}
+                      onMouseEnter={() => setHoveredAccount(account)}
+                      onMouseLeave={() => setHoveredAccount(null)}
+                      onFocus={() => setHoveredAccount(account)}
+                      onBlur={() => setHoveredAccount(null)}
+                      className={`flex w-full items-center gap-2 border-b border-gray-800 px-4 py-3 text-left transition-colors hover:bg-gray-800 focus-visible:bg-gray-800 focus-visible:outline-none ${
+                        highlighted ? "bg-gray-800" : ""
+                      }`}
+                    >
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                      <span className="min-w-0 flex-1 truncate text-sm text-gray-100">{account}</span>
+                      <span className="rounded-full bg-gray-700 px-2 py-0.5 text-xs font-semibold text-gray-100">
+                        {castleCount}
+                      </span>
+                    </button>
+                  );
+                })}
           </div>
         </aside>
       </div>
