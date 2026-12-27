@@ -293,7 +293,7 @@ export function Castles() {
                     hoveredCastleIndex === castle.index ||
                     selectedAccount === castle.account ||
                     hoveredAccount === castle.account;
-                  const underAttack = castle.index === 5; // castle.flags?.UnderAttack === true;
+                  const underAttack = castle.flags?.UnderAttack === true;
                   const relativeStrength = Math.max(0, Math.min(1, castle.relative_strength));
                   const powerRatio = 0.1 + relativeStrength * 0.9;
                   const factionFullPower = estimateFullPower(factionCounts[castle.faction] ?? 0);
