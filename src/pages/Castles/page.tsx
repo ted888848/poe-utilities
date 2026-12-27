@@ -105,6 +105,17 @@ function durationLabel(hours: number) {
   return `${days} 天 ${remainingHours} 小時`;
 }
 
+function estimatedArrivalLabel(hours: number) {
+  const seconds = Math.ceil(hours * 60 * 60);
+  const arrival = new Date(Date.now() + seconds * 1000);
+
+  return new Intl.DateTimeFormat("zh-TW", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Taipei",
+  }).format(arrival);
+}
+
 export function Castles() {
   const [query, setQuery] = useState("");
   const [showActualPosition, setShowActualPosition] = useState(false);
@@ -298,7 +309,8 @@ export function Castles() {
                   (total, enemyCastle) => total + enemyCastle.commanders,
                   0,
                 );
-                const commanderAdvantage = Math.max(castle.commanders - adjacentEnemyCommanders, 0);
+                const commanderDifference = castle.commanders - adjacentEnemyCommanders;
+                const commanderAdvantage = Math.max(commanderDifference, 0);
                 const hourlyChangePercent =
                   0.5 - adjacentEnemyCastles.length + commanderAdvantage * 0.05;
                 const hoursToEndpoint =
@@ -317,6 +329,9 @@ export function Castles() {
                         ? "已達 0%"
                         : `到 0% 約 ${durationLabel(hoursToEndpoint ?? 0)}`
                       : "淨變化為 0%，維持目前實力";
+                const hasFutureEndpoint =
+                  (hourlyChangePercent > 0 && relativeStrength < 1) ||
+                  (hourlyChangePercent < 0 && relativeStrength > 0);
                 return (
                   <Tooltip
                     key={castle.index}
@@ -338,13 +353,18 @@ export function Castles() {
                         <div>可能戰力：{possiblePower.toLocaleString("en-US")}</div>
                         <div>Full Power：{Math.round(factionFullPower).toLocaleString("en-US")}</div>
                         <div>相鄰敵方城堡：{adjacentEnemyCastles.length}</div>
-                        <div>相鄰敵方指揮官：{adjacentEnemyCommanders}</div>
-                        <div>指揮官優勢：{commanderAdvantage}</div>
+                        <div>
+                          指揮官差距：{commanderDifference > 0 ? "+" : ""}
+                          {commanderDifference}
+                        </div>
                         <div>
                           每小時變化：{hourlyChangePercent >= 0 ? "+" : ""}
                           {hourlyChangePercent.toFixed(2)}%
                         </div>
                         <div>{endpointLabel}</div>
+                        {hasFutureEndpoint && hoursToEndpoint !== null && (
+                          <div>預計到達時間：{estimatedArrivalLabel(hoursToEndpoint)}</div>
+                        )}
                         <div>佔領時間：{capturedLabel(castle.captured)}</div>
                       </div>
                     }
