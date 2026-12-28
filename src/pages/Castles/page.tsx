@@ -66,6 +66,12 @@ function estimateFullPower(castleCount: number) {
   return last[1];
 }
 
+function calculatePossiblePower(castle: Castle, factionCastleCount: number) {
+  const relativeStrength = Math.max(0, Math.min(1, castle.relative_strength));
+  const powerRatio = 0.1 + relativeStrength * 0.9;
+  return Math.round(estimateFullPower(factionCastleCount) * powerRatio);
+}
+
 function strengthSectorPath(cx: number, cy: number, radius: number, strength: number) {
   const progress = Math.max(0, Math.min(1, strength));
   if (progress <= 0) return "";
@@ -119,6 +125,7 @@ function estimatedArrivalLabel(hours: number) {
 
 export function Castles() {
   const [query, setQuery] = useState("");
+  const [powerThresholdInput, setPowerThresholdInput] = useState("");
   const [showActualPosition, setShowActualPosition] = useState(false);
   const [selectedCastleIndex, setSelectedCastleIndex] = useState<number | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
@@ -184,6 +191,18 @@ export function Castles() {
     counts[castle.faction] = (counts[castle.faction] ?? 0) + 1;
     return counts;
   }, {});
+  const parsedPowerThreshold = Number(powerThresholdInput);
+  const powerThreshold =
+    powerThresholdInput.trim() && Number.isFinite(parsedPowerThreshold) && parsedPowerThreshold >= 0
+      ? parsedPowerThreshold * 10_000
+      : null;
+  const belowPowerThresholdIndices = new Set(
+    powerThreshold === null
+      ? []
+      : castles
+          .filter((castle) => calculatePossiblePower(castle, factionCounts[castle.faction] ?? 0) < powerThreshold)
+          .map((castle) => castle.index),
+  );
   const playerCastleCounts = castles.reduce<Record<string, number>>((counts, castle) => {
     counts[castle.account] = (counts[castle.account] ?? 0) + 1;
     return counts;
@@ -236,6 +255,15 @@ export function Castles() {
               placeholder="搜尋編號、陣營、玩家、座標…"
               slotProps={{ htmlInput: { "aria-label": "搜尋城堡資訊" } }}
               sx={{ minWidth: 260, ml: "auto" }}
+            />
+            <TextField
+              size="small"
+              type="number"
+              value={powerThresholdInput}
+              onChange={(event) => setPowerThresholdInput(event.target.value)}
+              placeholder="目前戰力（萬）"
+              slotProps={{ htmlInput: { "aria-label": "目前戰力（萬）", min: 0, step: 1 } }}
+              sx={{ width: 150 }}
             />
             {normalizedQuery && <span className="whitespace-nowrap text-gray-300">符合 {matchingIndices.size} 座</span>}
             <Button
@@ -297,12 +325,17 @@ export function Castles() {
                     hoveredCastleIndex === castle.index ||
                     hoveredAccount === castle.account;
                   const searchHighlighted = !hasManualHighlight && matchingIndices.has(castle.index);
-                  const searchDimmed = !hasManualHighlight && normalizedQuery && !matchingIndices.has(castle.index);
+                  const belowPowerThreshold = belowPowerThresholdIndices.has(castle.index);
+                  const searchDimmed =
+                    !hasManualHighlight &&
+                    normalizedQuery &&
+                    !matchingIndices.has(castle.index) &&
+                    !belowPowerThreshold;
                   const underAttack = castle.flags?.UnderAttack === true;
                   const relativeStrength = Math.max(0, Math.min(1, castle.relative_strength));
                   const powerRatio = 0.1 + relativeStrength * 0.9;
                   const factionFullPower = estimateFullPower(factionCounts[castle.faction] ?? 0);
-                  const possiblePower = Math.round(factionFullPower * powerRatio);
+                  const possiblePower = calculatePossiblePower(castle, factionCounts[castle.faction] ?? 0);
                   const adjacentEnemyCastles = castle.adjacent_castle_indices
                     .map((index) => castlesByIndex.get(index))
                     .filter((neighbor): neighbor is Castle => neighbor !== undefined && neighbor.faction !== castle.faction);
@@ -385,9 +418,17 @@ export function Castles() {
                         <circle
                           cx={point.x}
                           cy={point.y}
-                          r={highlighted ? 20 : searchHighlighted ? 17 : 12}
-                          fill={highlighted || searchHighlighted ? "#facc15" : color}
-                          fillOpacity={searchDimmed ? 0.08 : highlighted ? 0.55 : 0.28}
+                          r={highlighted ? 20 : belowPowerThreshold ? 17 : searchHighlighted ? 17 : 12}
+                          fill={color}
+                          fillOpacity={
+                            searchDimmed
+                              ? 0.08
+                              : highlighted
+                                ? 0.55
+                                : belowPowerThreshold || searchHighlighted
+                                  ? 0.5
+                                  : 0.28
+                          }
                           stroke={underAttack ? "#ef4444" : undefined}
                           strokeWidth={underAttack ? 2 : undefined}
                           className="transition-all duration-100"
