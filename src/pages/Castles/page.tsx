@@ -291,9 +291,11 @@ export function Castles() {
                 {castles.map((castle) => {
                   const point = coordinates(castle.block_x, castle.block_y, bounds);
                   const color = factionColors[castle.faction] ?? "#9ca3af";
-                  const highlighted = hasHoveredHighlight
-                    ? hoveredCastleIndex === castle.index || hoveredAccount === castle.account
-                    : selectedCastleIndex === castle.index || selectedAccount === castle.account;
+                  const highlighted =
+                    selectedCastleIndex === castle.index ||
+                    selectedAccount === castle.account ||
+                    hoveredCastleIndex === castle.index ||
+                    hoveredAccount === castle.account;
                   const searchHighlighted = !hasManualHighlight && matchingIndices.has(castle.index);
                   const searchDimmed = !hasManualHighlight && normalizedQuery && !matchingIndices.has(castle.index);
                   const underAttack = castle.flags?.UnderAttack === true;
@@ -441,9 +443,11 @@ export function Castles() {
           <div className="min-h-0 flex-1 overflow-y-auto">
             {sidebarTab === "recent"
               ? recentCastles.map((castle) => {
-                  const highlighted = hasHoveredHighlight
-                    ? hoveredCastleIndex === castle.index || hoveredAccount === castle.account
-                    : selectedCastleIndex === castle.index || selectedAccount === castle.account;
+                  const highlighted =
+                    selectedCastleIndex === castle.index ||
+                    selectedAccount === castle.account ||
+                    hoveredCastleIndex === castle.index ||
+                    hoveredAccount === castle.account;
                   const color = factionColors[castle.faction] ?? "#9ca3af";
 
                   return (
