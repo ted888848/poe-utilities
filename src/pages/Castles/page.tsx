@@ -191,6 +191,9 @@ export function Castles() {
   const playersByCastleCount = Object.entries(playerCastleCounts).sort(
     ([firstAccount, firstCount], [secondAccount, secondCount]) => secondCount - firstCount || firstAccount.localeCompare(secondAccount),
   );
+  const hasHoveredHighlight = hoveredCastleIndex !== null || hoveredAccount !== null;
+  const hasLockedHighlight = selectedCastleIndex !== null || selectedAccount !== null;
+  const hasManualHighlight = hasHoveredHighlight || hasLockedHighlight;
 
   function changeSidebarTab(value: "recent" | "players") {
     setSidebarTab(value);
@@ -288,11 +291,11 @@ export function Castles() {
                 {castles.map((castle) => {
                   const point = coordinates(castle.block_x, castle.block_y, bounds);
                   const color = factionColors[castle.faction] ?? "#9ca3af";
-                  const highlighted =
-                    selectedCastleIndex === castle.index ||
-                    hoveredCastleIndex === castle.index ||
-                    selectedAccount === castle.account ||
-                    hoveredAccount === castle.account;
+                  const highlighted = hasHoveredHighlight
+                    ? hoveredCastleIndex === castle.index || hoveredAccount === castle.account
+                    : selectedCastleIndex === castle.index || selectedAccount === castle.account;
+                  const searchHighlighted = !hasManualHighlight && matchingIndices.has(castle.index);
+                  const searchDimmed = !hasManualHighlight && normalizedQuery && !matchingIndices.has(castle.index);
                   const underAttack = castle.flags?.UnderAttack === true;
                   const relativeStrength = Math.max(0, Math.min(1, castle.relative_strength));
                   const powerRatio = 0.1 + relativeStrength * 0.9;
@@ -361,7 +364,15 @@ export function Castles() {
                     >
                       <g
                         className="cursor-help outline-none"
-                        onMouseEnter={() => setHoveredCastleIndex(castle.index)}
+                        onClick={() => {
+                          setSelectedAccount(null);
+                          setHoveredAccount(null);
+                          setSelectedCastleIndex((current) => (current === castle.index ? null : castle.index));
+                        }}
+                        onMouseEnter={() => {
+                          setHoveredAccount(null);
+                          setHoveredCastleIndex(castle.index);
+                        }}
                         onMouseLeave={() => setHoveredCastleIndex(null)}
                         onFocus={() => setHoveredCastleIndex(castle.index)}
                         onBlur={() => setHoveredCastleIndex(null)}
@@ -372,9 +383,9 @@ export function Castles() {
                         <circle
                           cx={point.x}
                           cy={point.y}
-                          r={highlighted ? 20 : matchingIndices.has(castle.index) ? 17 : 12}
-                          fill={highlighted || matchingIndices.has(castle.index) ? "#facc15" : color}
-                          fillOpacity={normalizedQuery && !matchingIndices.has(castle.index) && !highlighted ? 0.08 : highlighted ? 0.55 : 0.28}
+                          r={highlighted ? 20 : searchHighlighted ? 17 : 12}
+                          fill={highlighted || searchHighlighted ? "#facc15" : color}
+                          fillOpacity={searchDimmed ? 0.08 : highlighted ? 0.55 : 0.28}
                           stroke={underAttack ? "#ef4444" : undefined}
                           strokeWidth={underAttack ? 2 : undefined}
                           className="transition-all duration-100"
@@ -387,7 +398,7 @@ export function Castles() {
                           fillOpacity="0.2"
                           stroke="#111827"
                           strokeWidth="2"
-                          opacity={normalizedQuery && !matchingIndices.has(castle.index) && !highlighted ? 0.25 : 1}
+                          opacity={searchDimmed ? 0.25 : 1}
                           className="transition-all duration-100"
                         />
                         {relativeStrength >= 1 ? (
@@ -396,13 +407,13 @@ export function Castles() {
                             cy={point.y}
                             r="7"
                             fill={color}
-                            opacity={normalizedQuery && !matchingIndices.has(castle.index) && !highlighted ? 0.25 : 1}
+                            opacity={searchDimmed ? 0.25 : 1}
                           />
                         ) : (
                           <path
                             d={strengthSectorPath(point.x, point.y, 7, relativeStrength)}
                             fill={color}
-                            opacity={normalizedQuery && !matchingIndices.has(castle.index) ? 0.25 : 1}
+                            opacity={searchDimmed ? 0.25 : 1}
                           />
                         )}
                       </g>
@@ -430,11 +441,9 @@ export function Castles() {
           <div className="min-h-0 flex-1 overflow-y-auto">
             {sidebarTab === "recent"
               ? recentCastles.map((castle) => {
-                  const highlighted =
-                    selectedCastleIndex === castle.index ||
-                    hoveredCastleIndex === castle.index ||
-                    selectedAccount === castle.account ||
-                    hoveredAccount === castle.account;
+                  const highlighted = hasHoveredHighlight
+                    ? hoveredCastleIndex === castle.index || hoveredAccount === castle.account
+                    : selectedCastleIndex === castle.index || selectedAccount === castle.account;
                   const color = factionColors[castle.faction] ?? "#9ca3af";
 
                   return (
@@ -446,7 +455,10 @@ export function Castles() {
                         setSelectedAccount(null);
                         setSelectedCastleIndex((current) => (current === castle.index ? null : castle.index));
                       }}
-                      onMouseEnter={() => setHoveredCastleIndex(castle.index)}
+                      onMouseEnter={() => {
+                        setHoveredAccount(null);
+                        setHoveredCastleIndex(castle.index);
+                      }}
                       onMouseLeave={() => setHoveredCastleIndex(null)}
                       onFocus={() => setHoveredCastleIndex(castle.index)}
                       onBlur={() => setHoveredCastleIndex(null)}
@@ -480,7 +492,10 @@ export function Castles() {
                         setSelectedCastleIndex(null);
                         setSelectedAccount((current) => (current === account ? null : account));
                       }}
-                      onMouseEnter={() => setHoveredAccount(account)}
+                      onMouseEnter={() => {
+                        setHoveredCastleIndex(null);
+                        setHoveredAccount(account);
+                      }}
                       onMouseLeave={() => setHoveredAccount(null)}
                       onFocus={() => setHoveredAccount(account)}
                       onBlur={() => setHoveredAccount(null)}
